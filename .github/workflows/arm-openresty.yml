@@ -1,0 +1,41 @@
+name: arm-openresty
+
+on:
+  workflow_dispatch:
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: copy arm files
+        run: |
+          set -euo pipefail
+          IMG=openresty/openresty:1.31.9.1-bookworm-fat-arm64
+          docker pull --platform linux/arm64 "$IMG"
+          docker create --platform linux/arm64 --name or-arm "$IMG"
+          mkdir -p out/nginx/openresty/sbin out/nginx/openresty/lib out/nginx/openresty/lualib
+          docker cp or-arm:/usr/local/openresty/nginx/sbin/nginx out/nginx/openresty/sbin/nginx
+          copy_tree() {
+            if docker cp "or-arm:$1/." "$2"; then
+              echo "copied $1"
+            else
+              echo "skip $1"
+            fi
+          }
+          copy_tree /usr/local/openresty/luajit/lib out/nginx/openresty/lib
+          copy_tree /usr/local/openresty/openssl3/lib out/nginx/openresty/lib
+          copy_tree /usr/local/openresty/openssl/lib out/nginx/openresty/lib
+          copy_tree /usr/local/openresty/pcre2/lib out/nginx/openresty/lib
+          copy_tree /usr/local/openresty/pcre/lib out/nginx/openresty/lib
+          copy_tree /usr/local/openresty/lualib out/nginx/openresty/lualib
+          copy_tree /lib/aarch64-linux-gnu out/nginx/openresty/lib
+          docker rm or-arm
+          file out/nginx/openresty/sbin/nginx | tee out/file.txt
+          grep -q 'ARM aarch64' out/file.txt
+          test -e out/nginx/openresty/lib/libluajit-5.1.so.2 || test -e out/nginx/openresty/lib/libluajit-5.1.so
+          tar -C out -czf openresty-arm.tar.gz nginx file.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openresty-arm
+          path: openresty-arm.tar.gz
+          retention-days: 7
